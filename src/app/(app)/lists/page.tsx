@@ -4,13 +4,16 @@
  * Shows every list with what's open on it, a row into Rhythms, a short
  * "Coming up" preview of items the engine expects you'll need soon, and (for
  * adults) a way to add a list. Today is the home screen since Phase 3.
+ *
+ * A list can be private: only the adult who made it sees it (marked with a
+ * lock). Everyone else's app, the board and notifications never show it.
  */
 "use client";
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useHousehold } from "@/components/household-context";
-import { CartIcon, ChecklistIcon, ChevronRightIcon, GlowSparkle, PlusIcon, RhythmIcon } from "@/components/icons";
+import { CartIcon, ChecklistIcon, ChevronRightIcon, GlowSparkle, LockIcon, PlusIcon, RhythmIcon } from "@/components/icons";
 import { Navbar } from "@/components/navbar";
 import { Segmented } from "@/components/segmented";
 import { Sheet } from "@/components/sheet";
@@ -24,12 +27,13 @@ type UpcomingItem = ItemPattern & { item: { display_name: string } };
 
 export default function ListsPage() {
   const supabase = getSupabaseBrowserClient();
-  const { household, meIsAdult } = useHousehold();
+  const { household, me, meIsAdult } = useHousehold();
   const { lists, reload: reloadLists } = useListSummaries({ refreshSuggestions: true });
   const [upcoming, setUpcoming] = useState<UpcomingItem[]>([]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newType, setNewType] = useState<ListType>("shopping");
+  const [newPrivate, setNewPrivate] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Step 1: the next few items the engine expects (the lists themselves and
@@ -59,6 +63,8 @@ export default function ListsPage() {
       name,
       type: newType,
       sort_order: (lists?.length ?? 0) + 1,
+      // Private: only me (the database refuses it for anyone else).
+      owner_member: newPrivate ? me.id : null,
     });
     if (insertError) {
       setError(friendlyError(insertError));
@@ -67,6 +73,7 @@ export default function ListsPage() {
     setSheetOpen(false);
     setNewName("");
     setNewType("shopping");
+    setNewPrivate(false);
     setError(null);
     reloadLists();
   }
@@ -113,6 +120,11 @@ export default function ListsPage() {
                 <span className="row__body">
                   <span className="row__title" style={{ fontWeight: 500 }}>
                     {list.name}
+                    {list.owner_member && (
+                      <span className="list-private-lock" role="img" aria-label="Private, only you can see it">
+                        <LockIcon size={13} strokeWidth={2.2} />
+                      </span>
+                    )}
                   </span>
                   <span className="row__subtitle">
                     {list.open === 0 ? "All done" : `${list.open} ${noun}`}
@@ -224,6 +236,29 @@ export default function ListsPage() {
                 ? "Sorted by aisle. Everything you tick off teaches HomeHub your rhythms."
                 : "A simple checklist. Nothing is learned from it."}
             </p>
+          </div>
+          {/* Private: only I see it (not the board, not anyone else's app) */}
+          <div>
+            <div className="group">
+              <div className="form-row">
+                <span className="form-row__label">🔒 Private (only you can see it)</span>
+                <button
+                  type="button"
+                  role="switch"
+                  className="switch"
+                  aria-label="Private list"
+                  aria-checked={newPrivate}
+                  onClick={() => setNewPrivate(!newPrivate)}
+                />
+              </div>
+            </div>
+            {newPrivate && (
+              <p className="section__footer">
+                {newType === "shopping"
+                  ? "Hidden from everyone else and the board. Nothing on it is learned for Rhythms or suggestions."
+                  : "Hidden from everyone else and the board. Its to-dos are only for you."}
+              </p>
+            )}
           </div>
           {error && (
             <p className="form-error" role="alert">

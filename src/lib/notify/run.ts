@@ -251,13 +251,16 @@ export async function runNotifications(now = new Date()) {
         const [todoRes, choreRes] = await Promise.all([
           admin
             .from("list_entries")
-            .select("id, text, due_date, assigned_to, list:lists!inner(type)")
+            .select("id, text, due_date, assigned_to, list:lists!inner(type, owner_member)")
             .eq("household_id", householdId)
             .eq("status", "open")
             .eq("list.type", "todo"),
           admin.from("chores").select("*").eq("household_id", householdId),
         ]);
-        todos = (todoRes.data ?? []) as TodoLine[];
+        // Private lists: remember the owner, so digest() only tells them.
+        todos = ((todoRes.data ?? []) as unknown as Array<TodoLine & { list: { owner_member: string | null } }>).map(
+          ({ list, ...t }) => ({ ...t, private_to: list.owner_member }),
+        );
         chores = (choreRes.data ?? []) as Chore[];
       }
 
@@ -287,6 +290,8 @@ export async function runNotifications(now = new Date()) {
             .eq("status", "open")
             .eq("source", "manual")
             .eq("list.type", "shopping")
+            // Private lists are never announced (only their owner adds to them).
+            .is("list.owner_member", null)
             .gte("added_at", since),
           admin.from("members").select("id, user_id, display_name").eq("household_id", householdId),
         ]);

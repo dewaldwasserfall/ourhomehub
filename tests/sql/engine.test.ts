@@ -172,6 +172,7 @@ beforeAll(async () => {
     "20261118000200_wallets.sql",
     "20261122000100_budget_passthrough.sql",
     "20261122000200_secret_trips.sql",
+    "20261201000100_private_lists.sql",
   ];
   await db.exec(SUPABASE_GRANTS);
   for (const file of files) {
@@ -1885,6 +1886,85 @@ describe("secret trips", () => {
     await db.query(`update public.trips set visible_to = null where id = $1`, [trip]);
     await actAs("partner");
     expect(await all(`select id from public.trip_stays where trip_id = $1`, [trip])).toHaveLength(1);
+  });
+});
+
+describe("private lists", () => {
+  it("hide a private to-do or shopping list from everyone but its owner", async () => {
+    await actAs("dewald");
+    const memberOf = async (u: UserKey) => (await one<{ id: string }>(`select id from public.members where user_id = $1`, [USERS[u].id])).id;
+    const [me, partner, kid] = [await memberOf("dewald"), await memberOf("partner"), await memberOf("kid")];
+
+    // Step 1: only for yourself, adults only, never the default list.
+    await expect(
+      db.query(`insert into public.lists (household_id, name, type, owner_member) values ($1, 'Hers', 'todo', $2)`, [householdId, partner]),
+    ).rejects.toThrow(/private_only_for_yourself/);
+    await expect(db.query(`update public.lists set owner_member = $2 where id = $1`, [groceriesListId, me])).rejects.toThrow(/lists_default_is_shared/);
+    const todo = (
+      await one<{ id: string }>(`insert into public.lists (household_id, name, type, owner_member) values ($1, 'Gift ideas', 'todo', $2) returning id`, [householdId, me])
+    ).id;
+    const shop = (
+      await one<{ id: string }>(`insert into public.lists (household_id, name, type, owner_member) values ($1, 'Surprise shop', 'shopping', $2) returning id`, [householdId, me])
+    ).id;
+
+    // Step 2: lines can't be given to anyone else; shopping lines stay out of
+    //         the household's catalogue (no item, no autocomplete, no rhythm).
+    await expect(db.query(`select public.add_entry($1, 'Wrap present', null, null, null, $2)`, [todo, kid])).rejects.toThrow(/private_list_only_you/);
+    const wrap = (await one<{ id: string }>(`select public.add_entry($1, 'Wrap present', null, null, null, $2) as id`, [todo, me])).id;
+    const ring = (await one<{ id: string }>(`select public.add_entry($1, 'Gold ring') as id`, [shop])).id;
+    expect(await one(`select public.add_entry($1, 'gold rings', '1') as id`, [shop])).toEqual({ id: ring });
+    expect(await one(`select item_id, quantity from public.list_entries where id = $1`, [ring])).toEqual({ item_id: null, quantity: "1" });
+    expect(await all(`select id from public.items where canonical_name like 'gold ring%'`)).toHaveLength(0);
+    await expect(db.query(`update public.list_entries set assigned_to = $2 where id = $1`, [wrap, kid])).rejects.toThrow(/private_list_only_you/);
+
+    // Step 3: nobody else sees the lists or their lines, or can add, change or share them.
+    for (const u of ["partner", "aupair", "kid", "board"] as const) {
+      await actAs(u);
+      expect(await all(`select id from public.lists where id in ($1, $2)`, [todo, shop])).toHaveLength(0);
+      expect(await all(`select id from public.list_entries where list_id in ($1, $2)`, [todo, shop])).toHaveLength(0);
+    }
+    await actAs("partner");
+    await expect(db.query(`select public.add_entry($1, 'Peek')`, [todo])).rejects.toThrow(/list_not_found/);
+    await db.query(`update public.lists set owner_member = null where id = $1`, [todo]);
+    await db.query(`update public.list_entries set status = 'done' where id = $1`, [wrap]);
+
+    // Step 4: the weekly review doesn't count a ticked private line.
+    await actAs("dewald");
+    expect(await one(`select status::text from public.list_entries where id = $1`, [wrap])).toEqual({ status: "open" });
+    await db.query(`update public.list_entries set status = 'done' where id = $1`, [wrap]);
+    await actAsAdmin();
+    const counts = (await one<{ c: { people: Array<{ member_id: string; todos: number }> } }>(
+      `select public.week_counts($1, current_date - 1, current_date + 1) as c`,
+      [householdId],
+    )).c;
+    const before = counts.people.find((p) => p.member_id === me)!.todos;
+
+    // Step 5: someone else can't make your shared list private; the maker can,
+    //         which unassigns open lines given to others; sharing shows it again.
+    await actAs("dewald");
+    await db.query(`update public.lists set owner_member = null where id = $1`, [todo]);
+    const forKid = (await one<{ id: string }>(`select public.add_entry($1, 'Hang lights', null, null, null, $2) as id`, [todo, kid])).id;
+    await actAs("partner");
+    await expect(db.query(`update public.lists set owner_member = $2 where id = $1`, [todo, partner])).rejects.toThrow(/not_your_list/);
+    await expect(db.query(`update public.lists set created_by = $2, owner_member = $2 where id = $1`, [todo, partner])).rejects.toThrow(/not_your_list/);
+    expect(await all(`select id from public.list_entries where list_id = $1`, [todo])).toHaveLength(2);
+    await actAs("dewald");
+    await db.query(`update public.lists set owner_member = $2 where id = $1`, [todo, me]);
+    expect(await one(`select assigned_to from public.list_entries where id = $1`, [forKid])).toEqual({ assigned_to: null });
+    await actAsAdmin();
+    const after = (await one<{ c: { people: Array<{ member_id: string; todos: number }> } }>(
+      `select public.week_counts($1, current_date - 1, current_date + 1) as c`,
+      [householdId],
+    )).c;
+    expect(after.people.find((p) => p.member_id === me)!.todos).toBe(before);
+    await actAs("dewald");
+    await db.query(`update public.lists set owner_member = null where id = $1`, [todo]);
+    await actAs("partner");
+    expect(await all(`select id from public.list_entries where list_id = $1`, [todo])).toHaveLength(2);
+
+    // Tidy up so later tests see the household's usual lists.
+    await actAsAdmin();
+    await db.query(`delete from public.lists where id in ($1, $2)`, [todo, shop]);
   });
 });
 

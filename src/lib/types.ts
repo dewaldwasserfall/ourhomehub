@@ -75,6 +75,10 @@ export interface List {
   is_default: boolean;
   sort_order: number;
   created_at: string;
+  /** Private list: the only member who can see it (null: shared). */
+  owner_member: string | null;
+  /** Who made it; only they can make a shared list private (null: older list, the household owner). */
+  created_by: string | null;
 }
 
 export interface Item {

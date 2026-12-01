@@ -85,6 +85,12 @@ describe("morning summary", () => {
     expect(digest(kid, todos, chores, "2026-11-13", "school")?.body).toBe("Tidy room");
     expect(digest(kid, [], [], "2026-11-13", "school")).toBeNull();
   });
+
+  it("puts a private list's to-do only in its owner's summary", () => {
+    const secret = [{ id: "t4", text: "Order cake", due_date: null, assigned_to: null, private_to: dad.id }];
+    expect(digest(dad, secret, [], "2026-11-13", "school")?.body).toBe("Order cake");
+    expect(digest(kid, secret, [], "2026-11-13", "school")).toBeNull();
+  });
 });
 
 describe("routine reminders", () => {

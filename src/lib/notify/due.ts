@@ -130,6 +130,8 @@ export interface TodoLine {
   text: string;
   due_date: string | null;
   assigned_to: string | null;
+  /** On a private list: its owner, the only person it's for (null: shared). */
+  private_to?: string | null;
 }
 
 export function digest(
@@ -144,6 +146,8 @@ export function digest(
   let overdue = 0;
   for (const t of todos) {
     if ((t.due_date && t.due_date > today) || !isForMember(t.assigned_to, member)) continue;
+    // A private list's to-do: only in its owner's digest.
+    if (t.private_to && t.private_to !== member.id) continue;
     titles.push(t.text);
     if (t.due_date && t.due_date < today) overdue++;
   }

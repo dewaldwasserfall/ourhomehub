@@ -5,19 +5,25 @@
  *   1. Suggested for you: lines the engine added, with the iridescent edge
  *   2. Open lines, grouped by aisle on shopping lists
  *   3. Completed: collapsible, with Clear
- *   4. The composer, floating above the tab bar
+ *   4. Privacy: "Make private" / "Make shared" (adults, see below)
+ *   5. The composer, floating above the tab bar
+ *
+ * Private lists: only the adult who owns one sees it. Only the person who
+ * made a shared list can make it private (older lists: the household owner),
+ * and only the owner can share it again. The database enforces all of this;
+ * the page just shows the switch to the people who may use it.
  */
 "use client";
 
 import { AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "@/components/composer";
 import { EditEntrySheet, type EntryEdits } from "@/components/edit-entry-sheet";
 import { EntryRow } from "@/components/entry-row";
 import { useHousehold } from "@/components/household-context";
-import { ChevronDownIcon, ChevronLeftIcon, GlowSparkle } from "@/components/icons";
+import { ChevronDownIcon, ChevronLeftIcon, GlowSparkle, LockIcon } from "@/components/icons";
 import { Navbar } from "@/components/navbar";
 import { useToast } from "@/components/toast";
 import { categoryRank, guessCategory } from "@/lib/categories";
@@ -48,6 +54,19 @@ export default function ListPage() {
   const settleTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   const isShopping = list?.type === "shopping";
+  const isPrivate = !!list?.owner_member;
+  // Who may make this shared list private: its maker (older lists with no
+  // maker recorded: the household owner). Never the default Groceries list.
+  const canMakePrivate =
+    !!list && meIsAdult && !isPrivate && !list.is_default &&
+    (list.created_by === me.id || (list.created_by === null && me.role === "owner"));
+  // A second tap confirms; the first one arms it for a few seconds.
+  const [confirmPrivacy, setConfirmPrivacy] = useState(false);
+  useEffect(() => {
+    if (!confirmPrivacy) return;
+    const t = setTimeout(() => setConfirmPrivacy(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirmPrivacy]);
 
   // ---------------------------------------------------------------------------
   // Step 1: split lines into sections.
@@ -64,7 +83,8 @@ export default function ListPage() {
     }
     const byCategory = new Map<string, ListEntryWithItem[]>();
     for (const line of manualLines) {
-      const key = isShopping ? (line.item?.category ?? "Other") : "To do";
+      // Private shopping lines have no catalogue item: guess the aisle from the text.
+      const key = isShopping ? (line.item?.category ?? guessCategory(line.text)) : "To do";
       byCategory.set(key, [...(byCategory.get(key) ?? []), line]);
     }
     const grouped = [...byCategory.entries()].sort(([a], [b]) => categoryRank(a) - categoryRank(b));
@@ -238,6 +258,27 @@ export default function ListPage() {
     entry.added_by && entry.added_by !== me.user_id ? memberByUserId(entry.added_by) : undefined;
 
   // ---------------------------------------------------------------------------
+  // Step 2d: make the list private (only me) or shared again. Two taps.
+  //          Going private unassigns open lines given to someone else
+  //          (done in the database).
+  // ---------------------------------------------------------------------------
+  async function setPrivacy(makePrivate: boolean) {
+    if (!list) return;
+    if (!confirmPrivacy) {
+      setConfirmPrivacy(true);
+      return;
+    }
+    setConfirmPrivacy(false);
+    const { error } = await supabase.from("lists").update({ owner_member: makePrivate ? me.id : null }).eq("id", list.id);
+    if (error) {
+      toast.show(friendlyError(error));
+      return;
+    }
+    toast.show(makePrivate ? `${list.name} is now private` : `${list.name} is shared with everyone again`);
+    reload();
+  }
+
+  // ---------------------------------------------------------------------------
   // Step 3: render.
   // ---------------------------------------------------------------------------
   const back = (
@@ -267,7 +308,11 @@ export default function ListPage() {
 
   return (
     <main className={meIsAdult ? "screen screen--with-composer" : "screen"}>
-      <Navbar title={list?.name ?? " "} leading={back} subtitle={summary} />
+      <Navbar
+        title={list?.name ?? " "}
+        leading={back}
+        subtitle={summary && isPrivate ? `🔒 Private · ${summary}` : summary}
+      />
 
       {/* Loading skeleton */}
       {loading && (
@@ -409,6 +454,43 @@ export default function ListPage() {
             </section>
           )}
 
+          {/* 4. Privacy: only for the owner, or whoever may make it private */}
+          {(isPrivate || canMakePrivate) && (
+            <section className="section">
+              <div className="group">
+                {isPrivate && (
+                  <div className="row">
+                    <span className="row__icon" style={{ background: "#8e8e93" }}>
+                      <LockIcon size={17} strokeWidth={2} />
+                    </span>
+                    <span className="row__body">
+                      <span className="row__title">Private list</span>
+                      <span className="row__subtitle">
+                        Only you can see it. It isn&rsquo;t on anyone else&rsquo;s Lists or Today, the board or notifications.
+                      </span>
+                    </span>
+                  </div>
+                )}
+                <button type="button" className="row row--pressable" onClick={() => void setPrivacy(!isPrivate)}>
+                  <span className="row__body row__title" style={{ color: "var(--accent)" }}>
+                    {isPrivate
+                      ? confirmPrivacy
+                        ? "Tap again to share it with everyone"
+                        : "Make shared"
+                      : confirmPrivacy
+                        ? "Tap again to hide it from everyone else"
+                        : "Make private"}
+                  </span>
+                </button>
+              </div>
+              {!isPrivate && confirmPrivacy && (
+                <p className="section__footer">
+                  Only you will see it. Open to-dos given to someone else become yours.
+                </p>
+              )}
+            </section>
+          )}
+
           {/* Children read lists; only adults add to them. */}
           {meIsAdult && (
             <Composer
@@ -427,7 +509,8 @@ export default function ListPage() {
         onClose={() => setEditing(null)}
         onSave={saveEdits}
         onDelete={(entry) => swipeAction(entry)}
-        members={members}
+        // A private list's lines are only for its owner.
+        members={isPrivate ? members.filter((m) => m.id === me.id) : members}
       />
       {toast.node}
     </main>

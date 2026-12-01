@@ -4273,3 +4273,13 @@ td.week-grid__today {
 .trip-secret {
   box-shadow: inset 0 0 0 2px color-mix(in srgb, #8e44ad 45%, transparent);
 }
+
+/* -----------------------------------------------------------------------------
+   Private lists: a small lock after the name (Lists tab, list header)
+   -------------------------------------------------------------------------- */
+.list-private-lock {
+  display: inline-flex;
+  vertical-align: -1px;
+  margin-left: 6px;
+  color: var(--ink-2);
+}
