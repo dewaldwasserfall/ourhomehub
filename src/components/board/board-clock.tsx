@@ -132,10 +132,10 @@ export function BoardClock() {
         <div className={`board-clock__controls${panel === "none" ? " board-clock__controls--float" : ""}`} aria-hidden={!shown}>
           <div className="board-clock__buttons">
             <button type="button" className="board-clock__btn" onClick={switchFace}>
-              {face === "digital" ? "🕰️ Analogue" : "🔢 Digital"}
+              {face === "digital" ? "Analogue" : "Digital"}
             </button>
             <button type="button" className="board-clock__btn" aria-pressed={panel === "timer"} onClick={() => toggle("timer")}>
-              ⏲️ Timer
+              Timer
               {timerActive ? ` ${formatDuration(timerRemaining(timers.timer, timers.now))}` : ""}
             </button>
             <button
@@ -144,7 +144,7 @@ export function BoardClock() {
               aria-pressed={panel === "stopwatch"}
               onClick={() => toggle("stopwatch")}
             >
-              ⏱️ Stopwatch
+              Stopwatch
               {watchActive ? ` ${formatDuration(stopwatchElapsed(timers.stopwatch, timers.now))}` : ""}
             </button>
           </div>
