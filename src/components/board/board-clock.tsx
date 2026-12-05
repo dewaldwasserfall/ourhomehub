@@ -10,11 +10,16 @@
  *   * Timer and Stopwatch buttons open a panel below the clock. Their state
  *     lives in board-timers.tsx, so they keep running on the other tabs.
  *
+ * Resting, only the time and date show. A tap brings back the buttons (and
+ * the shell's tabs) for 10 seconds; an open panel keeps them. While they're
+ * hidden, a running timer / stopwatch shows as a small line under the date.
+ *
  * The board shell brings the tablet back here after 2 minutes without a touch.
  */
 "use client";
 
 import { useEffect, useState } from "react";
+import { useBoardChrome } from "@/components/board/board-shell";
 import { useBoardTimers } from "@/components/board/board-timers";
 import { useHousehold } from "@/components/household-context";
 import {
@@ -90,6 +95,13 @@ export function BoardClock() {
   const [panel, setPanel] = useState<Panel>(() => (timerActive ? "timer" : watchActive ? "stopwatch" : "none"));
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? "none" : p));
 
+  // Step 3b: the buttons show with the shell's tabs; an open panel keeps them.
+  const { shown, setHold } = useBoardChrome();
+  useEffect(() => {
+    setHold(panel !== "none");
+    return () => setHold(false);
+  }, [panel, setHold]);
+
   // A panel open: the clock shrinks so everything fits under the tabs.
   return (
     <div className={`board-clock${night ? " board-clock--night" : ""}${panel !== "none" ? " board-clock--compact" : ""}`}>
@@ -107,28 +119,39 @@ export function BoardClock() {
 
         <div className="board-clock__date">{dateLabel.format(new Date(`${today}T12:00:00Z`))}</div>
 
-        {/* Step 5: face switch, timer, stopwatch */}
-        <div className="board-clock__buttons">
-          <button type="button" className="board-clock__btn" onClick={switchFace}>
-            {face === "digital" ? "🕰️ Analogue" : "🔢 Digital"}
-          </button>
-          <button type="button" className="board-clock__btn" aria-pressed={panel === "timer"} onClick={() => toggle("timer")}>
-            ⏲️ Timer
-            {timerActive ? ` ${formatDuration(timerRemaining(timers.timer, timers.now))}` : ""}
-          </button>
-          <button
-            type="button"
-            className="board-clock__btn"
-            aria-pressed={panel === "stopwatch"}
-            onClick={() => toggle("stopwatch")}
-          >
-            ⏱️ Stopwatch
-            {watchActive ? ` ${formatDuration(stopwatchElapsed(timers.stopwatch, timers.now))}` : ""}
-          </button>
-        </div>
+        {/* Resting with something running: a quiet line so it's still visible. */}
+        {!shown && (timerActive || watchActive) && (
+          <div className="board-clock__live">
+            {timerActive && <span>⏲️ {formatDuration(timerRemaining(timers.timer, timers.now))}</span>}
+            {watchActive && <span>⏱️ {formatDuration(stopwatchElapsed(timers.stopwatch, timers.now))}</span>}
+          </div>
+        )}
 
-        {panel === "timer" && <TimerPanel />}
-        {panel === "stopwatch" && <StopwatchPanel />}
+        {/* Step 5: face switch, timer, stopwatch (hidden until a tap; with no
+            panel open they float below, so the clock stays centred) */}
+        <div className={`board-clock__controls${panel === "none" ? " board-clock__controls--float" : ""}`} aria-hidden={!shown}>
+          <div className="board-clock__buttons">
+            <button type="button" className="board-clock__btn" onClick={switchFace}>
+              {face === "digital" ? "🕰️ Analogue" : "🔢 Digital"}
+            </button>
+            <button type="button" className="board-clock__btn" aria-pressed={panel === "timer"} onClick={() => toggle("timer")}>
+              ⏲️ Timer
+              {timerActive ? ` ${formatDuration(timerRemaining(timers.timer, timers.now))}` : ""}
+            </button>
+            <button
+              type="button"
+              className="board-clock__btn"
+              aria-pressed={panel === "stopwatch"}
+              onClick={() => toggle("stopwatch")}
+            >
+              ⏱️ Stopwatch
+              {watchActive ? ` ${formatDuration(stopwatchElapsed(timers.stopwatch, timers.now))}` : ""}
+            </button>
+          </div>
+
+          {panel === "timer" && <TimerPanel />}
+          {panel === "stopwatch" && <StopwatchPanel />}
+        </div>
       </div>
     </div>
   );

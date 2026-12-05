@@ -4527,3 +4527,56 @@ td.week-grid__today {
     transition: none;
   }
 }
+
+/* Clock tab, resting: only the time and date. The top bar floats over the
+   clock (so the clock centres on the whole screen) and fades in on a tap. */
+.board--clock {
+  position: relative;
+}
+.board--clock .board-top {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  left: 20px;
+  right: 20px;
+  z-index: 5;
+  transition: opacity 0.25s ease, visibility 0s;
+}
+.board--clock .board-clock {
+  min-height: calc(100dvh - 32px);
+}
+.board--resting .board-top,
+.board--resting .board-clock__controls {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.25s ease, visibility 0s 0.25s;
+}
+.board-clock__drift {
+  position: relative;
+}
+.board-clock__controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  transition: opacity 0.25s ease, visibility 0s;
+}
+.board-clock__controls--float {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 10px;
+  white-space: nowrap;
+}
+.board-clock__live {
+  display: flex;
+  gap: 18px;
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+/* Floating, the buttons size to their content: keep them on one line. */
+.board-clock__controls--float .board-clock__buttons {
+  flex-wrap: nowrap;
+}

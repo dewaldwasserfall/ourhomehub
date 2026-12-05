@@ -11,6 +11,10 @@
  *     after resting needs no "wake" step.
  *   * The timer and stopwatch live here (board-timers.tsx), so they keep
  *     running across tabs and "Time's up" shows on any tab.
+ *   * On the clock tab only the time and date show: a tap brings back the top
+ *     bar and the clock's buttons, which hide again after 10 seconds without
+ *     a touch (or stay while a timer / stopwatch panel is open). The clock
+ *     reads this through useBoardChrome().
  *   * "Charge me" banner when the battery is low and not charging (Chrome on
  *     Android reports the battery; other browsers just don't show it).
  *   * Shifts everything by a few pixels every 10 minutes, so a static layout
@@ -20,7 +24,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { BoardAdminProvider, BoardLockButton } from "@/components/board/board-admin";
 import { BoardTimerChip, BoardTimersProvider } from "@/components/board/board-timers";
 import { useHousehold } from "@/components/household-context";
@@ -32,6 +36,21 @@ import { dateKey, timeKey } from "@/lib/calendar/time";
 const IDLE_MS = 2 * 60_000;
 /** The resting screen the board returns to. */
 const CLOCK_PATH = "/board";
+/** On the clock tab, how long the tabs and buttons stay after a tap. */
+const REVEAL_MS = 10_000;
+
+/**
+ * Are the board's controls showing? Always true off the clock tab. On it,
+ * only after a tap (or while the clock holds them, e.g. a panel is open).
+ */
+interface BoardChrome {
+  shown: boolean;
+  setHold: (hold: boolean) => void;
+}
+const BoardChromeContext = createContext<BoardChrome>({ shown: true, setHold: () => {} });
+export function useBoardChrome(): BoardChrome {
+  return useContext(BoardChromeContext);
+}
 const LOW_BATTERY = 0.15;
 const SHIFT_EVERY_MS = 10 * 60_000;
 /** Pixel offsets cycled through for burn-in protection. */
@@ -82,6 +101,31 @@ export function BoardShell({ boardName, children }: { boardName: string; childre
     };
   }, [onClock, router]);
 
+  // Step 2b: the clock tab's tap-to-show controls. Each touch (or key) shows
+  //          them and restarts the 10-second hide countdown. The touch that
+  //          shows them lands on the empty clock (hidden buttons can't be
+  //          hit), so it never presses anything by accident.
+  const [revealed, setRevealed] = useState(false);
+  const [hold, setHold] = useState(false);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    setRevealed(false);
+    if (!onClock) return;
+    const reveal = () => {
+      setRevealed(true);
+      clearTimeout(hideTimer.current);
+      hideTimer.current = setTimeout(() => setRevealed(false), REVEAL_MS);
+    };
+    window.addEventListener("pointerdown", reveal, { passive: true });
+    window.addEventListener("keydown", reveal);
+    return () => {
+      clearTimeout(hideTimer.current);
+      window.removeEventListener("pointerdown", reveal);
+      window.removeEventListener("keydown", reveal);
+    };
+  }, [onClock]);
+  const chromeShown = !onClock || revealed || hold;
+
   // Step 3: battery (where the browser tells us).
   const [lowBattery, setLowBattery] = useState(false);
   useEffect(() => {
@@ -118,37 +162,42 @@ export function BoardShell({ boardName, children }: { boardName: string; childre
   return (
     <BoardAdminProvider>
       <BoardTimersProvider>
-        <div className={`board${nightClock ? " board--night" : ""}`} style={{ transform: `translate(${dx}px, ${dy}px)` }}>
-          <header className="board-top">
-            {/* The clock tab is a giant clock: no small one up here. */}
-            <div className="board-top__when">
-              {!onClock && (
-                <>
-                  <span className="board-top__time">{timeKey(now, household.timezone)}</span>
-                  <span className="board-top__date">{dateLabel.format(new Date(`${today}T12:00:00Z`))}</span>
-                </>
-              )}
-            </div>
-            <nav className="board-tabs" aria-label={boardName}>
-              {tab(CLOCK_PATH, "Clock")}
-              {tab("/board/today", "Today")}
-              {tab("/board/calendar", "Calendar")}
-            </nav>
-            <div className="board-top__actions">
-              {!onClock && <BoardTimerChip />}
-              <VoiceAssistant variant="board" />
-              <BoardLockButton />
-            </div>
-          </header>
+        <BoardChromeContext.Provider value={{ shown: chromeShown, setHold }}>
+          <div
+            className={`board${onClock ? " board--clock" : ""}${chromeShown ? "" : " board--resting"}${nightClock ? " board--night" : ""}`}
+            style={{ transform: `translate(${dx}px, ${dy}px)` }}
+          >
+            <header className="board-top">
+              {/* The clock tab is a giant clock: no small one up here. */}
+              <div className="board-top__when">
+                {!onClock && (
+                  <>
+                    <span className="board-top__time">{timeKey(now, household.timezone)}</span>
+                    <span className="board-top__date">{dateLabel.format(new Date(`${today}T12:00:00Z`))}</span>
+                  </>
+                )}
+              </div>
+              <nav className="board-tabs" aria-label={boardName}>
+                {tab(CLOCK_PATH, "Clock")}
+                {tab("/board/today", "Today")}
+                {tab("/board/calendar", "Calendar")}
+              </nav>
+              <div className="board-top__actions">
+                {!onClock && <BoardTimerChip />}
+                <VoiceAssistant variant="board" />
+                <BoardLockButton />
+              </div>
+            </header>
 
-          {lowBattery && (
-            <div className="board-battery" role="status">
-              Battery low: please charge the board tonight.
-            </div>
-          )}
+            {lowBattery && (
+              <div className="board-battery" role="status">
+                Battery low: please charge the board tonight.
+              </div>
+            )}
 
-          <div className="board-body">{children}</div>
-        </div>
+            <div className="board-body">{children}</div>
+          </div>
+        </BoardChromeContext.Provider>
       </BoardTimersProvider>
     </BoardAdminProvider>
   );
