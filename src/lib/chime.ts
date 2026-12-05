@@ -40,3 +40,27 @@ export function playChime(): void {
     osc.stop(t + 1);
   });
 }
+
+/**
+ * Step 3: the timer's alarm: three bright beeps (louder than the chime, so
+ * it carries across a room). The board repeats it every few seconds until
+ * someone taps Stop.
+ */
+export function playAlarm(): void {
+  if (!ctx || ctx.state !== "running") return;
+  const start = ctx.currentTime + 0.05;
+  [0, 0.28, 0.56].forEach((offset) => {
+    const osc = ctx!.createOscillator();
+    const gain = ctx!.createGain();
+    osc.type = "triangle";
+    osc.frequency.value = 880;
+    const t = start + offset;
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(0.35, t + 0.01);
+    gain.gain.setValueAtTime(0.35, t + 0.16);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    osc.connect(gain).connect(ctx!.destination);
+    osc.start(t);
+    osc.stop(t + 0.26);
+  });
+}

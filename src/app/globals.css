@@ -2691,13 +2691,13 @@ textarea.input {
 .board-body .screen {
   max-width: none;
 }
-.board-dim {
-  position: fixed;
-  inset: 0;
-  border: 0;
-  background: rgba(0, 0, 0, 0.72);
-  cursor: pointer;
-  z-index: 50;
+/* Night on the clock tab (22:00-06:30): the whole board goes black and the
+   top bar fades back, so the tablet doesn't light up the room. */
+.board--night {
+  background: #000;
+}
+.board--night .board-top {
+  opacity: 0.35;
 }
 
 /* Today: side panel + columns */
@@ -4282,4 +4282,241 @@ td.week-grid__today {
   vertical-align: -1px;
   margin-left: 6px;
   color: var(--ink-2);
+}
+
+/* -----------------------------------------------------------------------------
+   Board: the Clock tab (resting screen), timer and stopwatch
+   -------------------------------------------------------------------------- */
+.board-clock {
+  height: 100%;
+  min-height: 60dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+}
+.board-clock__drift {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  transition: transform 6s ease-in-out;
+}
+.board-clock__digital {
+  font-family: var(--font-rounded);
+  font-size: clamp(120px, 24vw, 320px);
+  font-weight: 600;
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+}
+.board-clock__colon {
+  margin: 0 0.04em;
+  transform: translateY(-0.06em);
+  opacity: 0.55;
+}
+.board-clock__analogue {
+  width: min(58vh, 46vw);
+  height: min(58vh, 46vw);
+}
+.board-clock__dial {
+  fill: var(--surface);
+  stroke: var(--separator);
+  stroke-width: 2;
+}
+.board-clock__mark {
+  stroke: var(--ink-2);
+}
+.board-clock__hand {
+  stroke: var(--ink);
+}
+.board-clock__hand--second {
+  stroke: var(--accent);
+}
+.board-clock__pin {
+  fill: var(--accent);
+}
+.board-clock__date {
+  font-size: clamp(26px, 3.4vw, 44px);
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.board-clock__buttons,
+.board-clock__row,
+.board-clock__presets {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.board-clock__buttons {
+  margin-top: 6px;
+}
+.board-clock__btn,
+.board-clock__chip {
+  min-height: 52px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink);
+  font: inherit;
+  font-size: 19px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.board-clock__btn[aria-pressed="true"],
+.board-clock__chip[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.board-clock__btn--go {
+  min-width: 150px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.board-clock__btn:disabled {
+  opacity: 0.4;
+}
+.board-clock__btn:focus-visible,
+.board-clock__chip:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.board-clock__panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 22px;
+  border-radius: 24px;
+  background: var(--surface);
+}
+.board-clock__readout {
+  font-family: var(--font-rounded);
+  font-size: 64px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.board-clock__chip {
+  min-height: 46px;
+  padding: 0 18px;
+  font-size: 17px;
+}
+/* A timer / stopwatch panel is open: smaller clock, so it all fits. */
+.board-clock--compact .board-clock__drift {
+  gap: 12px;
+}
+.board-clock--compact .board-clock__analogue {
+  width: min(32vh, 30vw);
+  height: min(32vh, 30vw);
+}
+.board-clock--compact .board-clock__digital {
+  font-size: clamp(90px, 13vw, 180px);
+}
+.board-clock--compact .board-clock__date {
+  font-size: clamp(22px, 2.6vw, 32px);
+}
+/* Night: dim greys on black; the second hand keeps a faint accent. */
+.board-clock--night {
+  color: #8a8a8e;
+}
+.board-clock--night .board-clock__date {
+  color: #5c5c60;
+}
+.board-clock--night .board-clock__dial {
+  fill: #000;
+  stroke: #2a2a2c;
+}
+.board-clock--night .board-clock__mark {
+  stroke: #4a4a4e;
+}
+.board-clock--night .board-clock__hand {
+  stroke: #8a8a8e;
+}
+.board-clock--night .board-clock__hand--second,
+.board-clock--night .board-clock__pin {
+  stroke: #6b3b36;
+  fill: #6b3b36;
+}
+.board-clock--night .board-clock__btn,
+.board-clock--night .board-clock__chip,
+.board-clock--night .board-clock__panel {
+  background: #141416;
+  color: #8a8a8e;
+}
+
+/* Running timer / stopwatch in the top bar on the other tabs */
+.board-timer-chip {
+  display: inline-flex;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+/* "Time's up": over every tab until Stop */
+.board-alarm {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: var(--canvas);
+  color: var(--ink);
+  animation: board-alarm-pulse 1.2s ease-in-out infinite alternate;
+}
+.board-alarm__icon {
+  font-size: 96px;
+}
+.board-alarm__title {
+  font-family: var(--font-rounded);
+  font-size: 88px;
+  font-weight: 700;
+}
+.board-alarm__sub {
+  font-size: 24px;
+  color: var(--ink-2);
+}
+.board-alarm__stop {
+  margin-top: 18px;
+  min-width: 260px;
+  min-height: 84px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font: inherit;
+  font-size: 32px;
+  font-weight: 700;
+  cursor: pointer;
+}
+@keyframes board-alarm-pulse {
+  from {
+    box-shadow: inset 0 0 0 0 rgba(229, 51, 42, 0);
+  }
+  to {
+    box-shadow: inset 0 0 0 24px rgba(229, 51, 42, 0.35);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .board-alarm {
+    animation: none;
+    box-shadow: inset 0 0 0 16px rgba(229, 51, 42, 0.35);
+  }
+  .board-clock__drift {
+    transition: none;
+  }
 }

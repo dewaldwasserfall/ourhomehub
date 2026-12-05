@@ -1,11 +1,16 @@
 /**
  * Frame around every Family board screen.
  *
- *   * Top bar: the clock and date, the two tabs (Today, Calendar) and the
- *     admin lock (a parent's PIN unlocks adding and confirming; see
- *     board-admin.tsx).
- *   * Dims after 2 minutes without a touch; a tap wakes it (the tap that
- *     wakes it does nothing else, so nobody ticks something by accident).
+ *   * Top bar: the time and date (not on the clock tab, which is a giant
+ *     clock already), the three tabs (Clock, Today, Calendar), a running
+ *     timer / stopwatch chip, and the admin lock (a parent's PIN unlocks
+ *     adding and confirming; see board-admin.tsx).
+ *   * After 2 minutes without a touch, goes back to the Clock tab (the
+ *     resting screen). Talking to the voice helper counts as using it (see
+ *     board-activity.ts). The clock's own taps are harmless, so the first tap
+ *     after resting needs no "wake" step.
+ *   * The timer and stopwatch live here (board-timers.tsx), so they keep
+ *     running across tabs and "Time's up" shows on any tab.
  *   * "Charge me" banner when the battery is low and not charging (Chrome on
  *     Android reports the battery; other browsers just don't show it).
  *   * Shifts everything by a few pixels every 10 minutes, so a static layout
@@ -14,14 +19,19 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { BoardAdminProvider, BoardLockButton } from "@/components/board/board-admin";
+import { BoardTimerChip, BoardTimersProvider } from "@/components/board/board-timers";
 import { useHousehold } from "@/components/household-context";
 import { VoiceAssistant } from "@/components/voice-assistant";
+import { isBoardBusy } from "@/lib/board-activity";
+import { clockParts, isNight } from "@/lib/board-clock";
 import { dateKey, timeKey } from "@/lib/calendar/time";
 
 const IDLE_MS = 2 * 60_000;
+/** The resting screen the board returns to. */
+const CLOCK_PATH = "/board";
 const LOW_BATTERY = 0.15;
 const SHIFT_EVERY_MS = 10 * 60_000;
 /** Pixel offsets cycled through for burn-in protection. */
@@ -38,6 +48,8 @@ interface BatteryManagerLike extends EventTarget {
 export function BoardShell({ boardName, children }: { boardName: string; children: React.ReactNode }) {
   const { household } = useHousehold();
   const pathname = usePathname();
+  const router = useRouter();
+  const onClock = pathname === CLOCK_PATH;
 
   // Step 1: the clock, once a minute.
   const [now, setNow] = useState(() => new Date());
@@ -46,14 +58,21 @@ export function BoardShell({ boardName, children }: { boardName: string; childre
     return () => clearInterval(timer);
   }, []);
   const today = dateKey(now, household.timezone);
+  // Night on the clock tab: the whole board goes dark (see .board--night).
+  const nightClock = onClock && isNight(clockParts(now, household.timezone));
 
-  // Step 2: dim when idle; the first tap after that only wakes it.
-  const [dimmed, setDimmed] = useState(false);
+  // Step 2: idle → back to the clock. Any touch restarts the countdown; so
+  //         does a busy voice helper (it checks again in 2 minutes). Already
+  //         on the clock: nothing to do.
   const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
+    if (onClock) return;
     const restart = () => {
       clearTimeout(idleTimer.current);
-      idleTimer.current = setTimeout(() => setDimmed(true), IDLE_MS);
+      idleTimer.current = setTimeout(() => {
+        if (isBoardBusy()) restart();
+        else router.push(CLOCK_PATH);
+      }, IDLE_MS);
     };
     restart();
     window.addEventListener("pointerdown", restart, { passive: true });
@@ -61,7 +80,7 @@ export function BoardShell({ boardName, children }: { boardName: string; childre
       clearTimeout(idleTimer.current);
       window.removeEventListener("pointerdown", restart);
     };
-  }, []);
+  }, [onClock, router]);
 
   // Step 3: battery (where the browser tells us).
   const [lowBattery, setLowBattery] = useState(false);
@@ -98,35 +117,39 @@ export function BoardShell({ boardName, children }: { boardName: string; childre
 
   return (
     <BoardAdminProvider>
-      <div className="board" style={{ transform: `translate(${dx}px, ${dy}px)` }}>
-        <header className="board-top">
-          <div className="board-top__when">
-            <span className="board-top__time">{timeKey(now, household.timezone)}</span>
-            <span className="board-top__date">{dateLabel.format(new Date(`${today}T12:00:00Z`))}</span>
-          </div>
-          <nav className="board-tabs" aria-label={boardName}>
-            {tab("/board", "Today")}
-            {tab("/board/calendar", "Calendar")}
-          </nav>
-          <div className="board-top__actions">
-            <VoiceAssistant variant="board" />
-            <BoardLockButton />
-          </div>
-        </header>
+      <BoardTimersProvider>
+        <div className={`board${nightClock ? " board--night" : ""}`} style={{ transform: `translate(${dx}px, ${dy}px)` }}>
+          <header className="board-top">
+            {/* The clock tab is a giant clock: no small one up here. */}
+            <div className="board-top__when">
+              {!onClock && (
+                <>
+                  <span className="board-top__time">{timeKey(now, household.timezone)}</span>
+                  <span className="board-top__date">{dateLabel.format(new Date(`${today}T12:00:00Z`))}</span>
+                </>
+              )}
+            </div>
+            <nav className="board-tabs" aria-label={boardName}>
+              {tab(CLOCK_PATH, "Clock")}
+              {tab("/board/today", "Today")}
+              {tab("/board/calendar", "Calendar")}
+            </nav>
+            <div className="board-top__actions">
+              {!onClock && <BoardTimerChip />}
+              <VoiceAssistant variant="board" />
+              <BoardLockButton />
+            </div>
+          </header>
 
-        {lowBattery && (
-          <div className="board-battery" role="status">
-            Battery low: please charge the board tonight.
-          </div>
-        )}
+          {lowBattery && (
+            <div className="board-battery" role="status">
+              Battery low: please charge the board tonight.
+            </div>
+          )}
 
-        <div className="board-body">{children}</div>
-
-        {/* The dim layer swallows the waking tap. */}
-        {dimmed && (
-          <button type="button" className="board-dim" aria-label="Wake the board" onClick={() => setDimmed(false)} />
-        )}
-      </div>
+          <div className="board-body">{children}</div>
+        </div>
+      </BoardTimersProvider>
     </BoardAdminProvider>
   );
 }

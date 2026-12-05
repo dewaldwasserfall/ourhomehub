@@ -25,6 +25,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHousehold } from "@/components/household-context";
 import { Sheet } from "@/components/sheet";
+import { setBoardBusy } from "@/lib/board-activity";
 import { MAX_HISTORY_TURNS, asksBack, type HistoryTurn } from "@/lib/assistant/core";
 
 // Step 0: the bits of the Web Speech API we use (not in TypeScript's DOM types).
@@ -236,6 +237,13 @@ export function VoiceAssistant({ variant }: { variant: "board" | "fab" }) {
   const isOpen = useRef(false);
   // listen() is defined below ask(); ask() reaches it through this ref.
   const listenRef = useRef<(auto?: boolean) => void>(() => {});
+
+  // While it listens or thinks, the board's idle countdown waits (talking
+  // isn't touching; see board-activity.ts).
+  useEffect(() => {
+    setBoardBusy("voice", phase === "listening" || phase === "thinking");
+    return () => setBoardBusy("voice", false);
+  }, [phase]);
 
   // Step 1: send what was said (or typed) and read the answer out.
   const ask = useCallback(async (text: string) => {
