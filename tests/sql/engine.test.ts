@@ -173,6 +173,7 @@ beforeAll(async () => {
     "20261122000100_budget_passthrough.sql",
     "20261122000200_secret_trips.sql",
     "20261201000100_private_lists.sql",
+    "20261206000100_weather.sql",
   ];
   await db.exec(SUPABASE_GRANTS);
   for (const file of files) {
@@ -1965,6 +1966,39 @@ describe("private lists", () => {
     // Tidy up so later tests see the household's usual lists.
     await actAsAdmin();
     await db.query(`delete from public.lists where id in ($1, $2)`, [todo, shop]);
+  });
+});
+
+describe("weather", () => {
+  it("stores a rounded location, lets the household read the weather, and only the server write it", async () => {
+    // Step 1: an adult sets the location; it's kept to ~1 km.
+    await actAs("dewald");
+    await db.query(`update public.households set weather_lat = 51.58912, weather_lon = 4.77591, weather_place = 'Breda' where id = $1`, [householdId]);
+    expect(await one(`select weather_lat::text, weather_lon::text from public.households where id = $1`, [householdId])).toEqual({
+      weather_lat: "51.59",
+      weather_lon: "4.78",
+    });
+    await expect(db.query(`update public.households set weather_lon = null where id = $1`, [householdId])).rejects.toThrow(/households_weather_pair/);
+
+    // Step 2: the server saves a snapshot; members and the board can read it.
+    await actAsAdmin();
+    await db.query(`insert into public.weather_snapshots (household_id, lat, lon, forecast, rain) values ($1, 51.59, 4.78, '{}', '[]')`, [householdId]);
+    for (const u of ["partner", "kid", "board"] as const) {
+      await actAs(u);
+      expect(await all(`select household_id from public.weather_snapshots`)).toHaveLength(1);
+    }
+
+    // Step 3: nobody signed in can write it.
+    await actAs("dewald");
+    await expect(db.query(`update public.weather_snapshots set rain = '[1]' where household_id = $1`, [householdId])).resolves.toMatchObject({ affectedRows: 0 });
+    await expect(
+      db.query(`insert into public.weather_snapshots (household_id, lat, lon) values ($1, 1, 1)`, [householdId]),
+    ).rejects.toThrow(/row-level security|duplicate key/);
+
+    // Step 4: moving the location forgets the old weather.
+    await db.query(`update public.households set weather_lat = 52.37, weather_lon = 4.9 where id = $1`, [householdId]);
+    await actAsAdmin();
+    expect(await all(`select household_id from public.weather_snapshots`)).toHaveLength(0);
   });
 });
 

@@ -27,10 +27,16 @@ export interface Household {
   /** Monday the fortnightly zone rotation started; null until set. */
   zone_rotation_start: string | null;
   created_at: string;
+  /** Weather location, rounded to ~1 km (null: no weather). */
+  weather_lat: number | null;
+  weather_lon: number | null;
+  /** Shown name of the weather location, e.g. "Breda, Noord-Brabant". */
+  weather_place: string | null;
 }
 
 /** Columns the browser selects from households (never "*"). */
-export const HOUSEHOLD_COLUMNS = "id, name, timezone, school_region, zone_rotation_start, created_at";
+export const HOUSEHOLD_COLUMNS =
+  "id, name, timezone, school_region, zone_rotation_start, created_at, weather_lat, weather_lon, weather_place";
 
 export interface Member {
   id: string;

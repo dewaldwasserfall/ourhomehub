@@ -31,6 +31,7 @@ import { BoardAddSheet, type AddKind } from "@/components/board/board-add";
 import { BoardExpanded } from "@/components/board/board-expanded";
 import { useBoardAdmin } from "@/components/board/board-admin";
 import { CelebrationLayer } from "@/components/celebration";
+import { WeatherCard } from "@/components/board/weather-card";
 import { DishwasherCard } from "@/components/dishwasher-card";
 import { WalletCard } from "@/components/wallet-card";
 import { WeekGrid } from "@/components/week-grid";
@@ -511,6 +512,9 @@ export default function BoardTodayPage() {
       {/* Left: the day, bins and calendar */}
       <aside className="board-side">
         {modeLabel && <div className={`board-mode board-mode--${dayInfo?.mode}`}>{modeLabel}</div>}
+
+        {/* The weather: now, the next hours, rain / snow / fog warnings */}
+        <WeatherCard />
 
         {/* Admin mode: add things */}
         {admin && (

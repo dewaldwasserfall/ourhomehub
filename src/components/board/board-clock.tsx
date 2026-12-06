@@ -10,7 +10,12 @@
  *   * Timer and Stopwatch buttons open a panel below the clock. Their state
  *     lives in board-timers.tsx, so they keep running on the other tabs.
  *
- * Resting, only the time and date show. A tap brings back the buttons (and
+ * Under the date: the temperature and an icon, a warning line when rain,
+ * snow, freezing rain, thunder or fog is coming, and a faint credit line
+ * (Open-Meteo / Buienradar ask for one wherever their data shows). Nothing
+ * when no weather location is set.
+ *
+ * Resting, only the time and date (and weather) show. A tap brings back the buttons (and
  * the shell's tabs) for 10 seconds; an open panel keeps them. While they're
  * hidden, a running timer / stopwatch shows as a small line under the date.
  *
@@ -21,6 +26,7 @@
 import { useEffect, useState } from "react";
 import { useBoardChrome } from "@/components/board/board-shell";
 import { useBoardTimers } from "@/components/board/board-timers";
+import { weatherCredit } from "@/components/board/weather-card";
 import { useHousehold } from "@/components/household-context";
 import {
   clockParts,
@@ -33,6 +39,7 @@ import {
   TIMER_PRESETS_MIN,
 } from "@/lib/board-clock";
 import { dateKey } from "@/lib/calendar/time";
+import { useWeather } from "@/lib/use-weather";
 
 type Face = "digital" | "analogue";
 type Panel = "none" | "timer" | "stopwatch";
@@ -69,6 +76,10 @@ export function BoardClock() {
   const today = dateKey(now, household.timezone);
   const night = isNight(parts);
   const [dx, dy] = DRIFT[parts.minutes % DRIFT.length];
+
+  // Step 1b: the weather (none until Household → Weather has a location).
+  const weatherOn = household.weather_lat !== null;
+  const { summary: weather } = useWeather(household.id, household.timezone, weatherOn);
 
   // Step 2: which face, remembered on this tablet.
   const [face, setFace] = useState<Face>("digital");
@@ -118,6 +129,21 @@ export function BoardClock() {
         )}
 
         <div className="board-clock__date">{dateLabel.format(new Date(`${today}T12:00:00Z`))}</div>
+
+        {/* Step 4b: the weather, a warning when there is one, and the credit */}
+        {weatherOn && weather && (
+          <div className="board-clock__weather">
+            <span className="board-clock__temp">
+              <span aria-hidden="true">{weather.condition.icon}</span> {weather.temp}°
+            </span>
+            {weather.warning && (
+              <span className={`board-clock__warning board-clock__warning--${weather.warning.kind}`}>
+                {weather.warning.icon} {weather.warning.text}
+              </span>
+            )}
+            <span className="board-clock__credit">{weatherCredit(weather)}</span>
+          </div>
+        )}
 
         {/* Resting with something running: a quiet line so it's still visible. */}
         {!shown && (timerActive || watchActive) && (

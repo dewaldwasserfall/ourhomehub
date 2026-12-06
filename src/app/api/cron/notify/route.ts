@@ -6,8 +6,9 @@
  * compare it (notify_check_secret), so the secret is never copied to Vercel.
  *
  * Also rides along: grocery budget sync, SmartThings token refresh, pruning
- * old device events, checking the dishwasher and moving children's missed
- * chores on to their next day (one cron job for all).
+ * old device events, checking the dishwasher, moving children's missed
+ * chores on to their next day and refreshing the weather (one cron job for
+ * all).
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { syncStaleBudgets } from "@/lib/bunq/sync";
@@ -15,6 +16,7 @@ import { runNotifications } from "@/lib/notify/run";
 import { pollDueAppliances } from "@/lib/electrolux/poll";
 import { refreshDueTokens } from "@/lib/smartthings/sync";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { refreshStaleWeather } from "@/lib/weather/fetch";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -67,7 +69,12 @@ export async function POST(request: NextRequest) {
       console.error("[chores] roll missed failed", err);
       return 0;
     });
-    return NextResponse.json({ ...notifications, budgets, smartthings, appliances, rolled });
+    // Weather for the board: refreshed when older than 10 minutes.
+    const weather = await refreshStaleWeather().catch((err) => {
+      console.error("[weather] refresh failed", err);
+      return 0;
+    });
+    return NextResponse.json({ ...notifications, budgets, smartthings, appliances, rolled, weather });
   } catch (err) {
     console.error("[notify] run failed", err);
     return NextResponse.json({ error: "notify_failed" }, { status: 500 });

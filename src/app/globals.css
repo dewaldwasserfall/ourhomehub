@@ -4580,3 +4580,137 @@ td.week-grid__today {
 .board-clock__controls--float .board-clock__buttons {
   flex-wrap: nowrap;
 }
+
+/* -----------------------------------------------------------------------------
+   Board: weather on the clock and the Today tile
+   -------------------------------------------------------------------------- */
+.board-clock__weather {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-top: -4px;
+}
+.board-clock__temp {
+  font-size: clamp(26px, 3.2vw, 40px);
+  font-weight: 600;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.board-clock__warning {
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: var(--fill);
+  font-size: clamp(18px, 2vw, 24px);
+  font-weight: 600;
+}
+.board-clock__credit,
+.board-weather__credit {
+  font-size: 12px;
+  color: var(--ink-3);
+  letter-spacing: 0.01em;
+}
+.board-clock--compact .board-clock__weather {
+  gap: 4px;
+}
+.board-clock--night .board-clock__temp {
+  color: #5c5c60;
+}
+.board-clock--night .board-clock__warning {
+  background: #141416;
+  color: #8a8a8e;
+}
+.board-clock--night .board-clock__credit {
+  color: #3a3a3c;
+}
+
+.board-weather__now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.board-weather__icon {
+  font-size: 40px;
+  line-height: 1;
+}
+.board-weather__temp {
+  font-family: var(--font-rounded);
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.board-weather__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.board-weather__meta .board-muted {
+  font-size: 15px;
+  font-weight: 500;
+}
+.board-weather__outlook {
+  margin: 12px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.board-weather__outlook--rain,
+.board-weather__outlook--snow,
+.board-weather__outlook--freezing,
+.board-weather__outlook--thunder,
+.board-weather__outlook--fog {
+  color: var(--ink);
+}
+.board-weather__rain {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 48px;
+  margin: 10px 0 18px;
+  border-bottom: 1px solid var(--separator);
+}
+.board-weather__bar {
+  flex: 1;
+  min-width: 0;
+  border-radius: 3px 3px 0 0;
+  background: #0a84ff;
+}
+.board-weather__rain-start,
+.board-weather__rain-end {
+  position: absolute;
+  top: 100%;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.board-weather__rain-start {
+  left: 0;
+}
+.board-weather__rain-end {
+  right: 0;
+}
+.board-weather__hours {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  margin-top: 12px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.board-weather__hour {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.board-weather__hour .board-muted {
+  font-size: 13px;
+}
+.board-weather__credit {
+  margin: 10px 0 0;
+}
