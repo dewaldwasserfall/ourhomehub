@@ -15,8 +15,10 @@
  *     bar and the clock's buttons, which hide again after 10 seconds without
  *     a touch (or stay while a timer / stopwatch panel is open). The clock
  *     reads this through useBoardChrome().
- *   * "Charge me" banner when the battery is low and not charging (Chrome on
- *     Android reports the battery; other browsers just don't show it).
+ *   * The battery: a tiny gauge in the bottom-right corner on every tab
+ *     (kiosk mode hides Android's), plus a "charge me" line when it's at 10%
+ *     or less and not charging. Read from Fully Kiosk, or the browser (see
+ *     board-battery.ts); devices that don't say show neither.
  *   * Shifts everything by a few pixels every 10 minutes, so a static layout
  *     can't burn into an OLED screen.
  */
@@ -26,10 +28,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { BoardAdminProvider, BoardLockButton } from "@/components/board/board-admin";
+import { BoardBattery, useBoardBattery } from "@/components/board/board-battery";
 import { BoardTimerChip, BoardTimersProvider } from "@/components/board/board-timers";
 import { useHousehold } from "@/components/household-context";
 import { VoiceAssistant } from "@/components/voice-assistant";
 import { isBoardBusy } from "@/lib/board-activity";
+import { batteryLook } from "@/lib/board-battery";
 import { clockParts, isNight } from "@/lib/board-clock";
 import { dateKey, timeKey } from "@/lib/calendar/time";
 
@@ -51,7 +55,6 @@ const BoardChromeContext = createContext<BoardChrome>({ shown: true, setHold: ()
 export function useBoardChrome(): BoardChrome {
   return useContext(BoardChromeContext);
 }
-const LOW_BATTERY = 0.15;
 const SHIFT_EVERY_MS = 10 * 60_000;
 /** Pixel offsets cycled through for burn-in protection. */
 const SHIFTS: Array<[number, number]> = [[0, 0], [3, 2], [-2, 3], [2, -3], [-3, -2]];
@@ -59,11 +62,6 @@ const SHIFTS: Array<[number, number]> = [[0, 0], [3, 2], [-2, 3], [2, -3], [-3, 
 const dateLabel = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 
 /** The bits of the Battery Status API we use (not in TypeScript's DOM types). */
-interface BatteryManagerLike extends EventTarget {
-  level: number;
-  charging: boolean;
-}
-
 export function BoardShell({ boardName, children }: { boardName: string; children: React.ReactNode }) {
   const { household } = useHousehold();
   const pathname = usePathname();
@@ -126,24 +124,9 @@ export function BoardShell({ boardName, children }: { boardName: string; childre
   }, [onClock]);
   const chromeShown = !onClock || revealed || hold;
 
-  // Step 3: battery (where the browser tells us).
-  const [lowBattery, setLowBattery] = useState(false);
-  useEffect(() => {
-    const nav = navigator as Navigator & { getBattery?: () => Promise<BatteryManagerLike> };
-    if (!nav.getBattery) return;
-    let battery: BatteryManagerLike | undefined;
-    const update = () => battery && setLowBattery(battery.level <= LOW_BATTERY && !battery.charging);
-    nav.getBattery().then((b) => {
-      battery = b;
-      update();
-      b.addEventListener("levelchange", update);
-      b.addEventListener("chargingchange", update);
-    });
-    return () => {
-      battery?.removeEventListener("levelchange", update);
-      battery?.removeEventListener("chargingchange", update);
-    };
-  }, []);
+  // Step 3: battery (Fully Kiosk or the browser; null where neither says).
+  const battery = useBoardBattery();
+  const lowBattery = battery ? batteryLook(battery).tone === "critical" : false;
 
   // Step 4: burn-in shift.
   const [shift, setShift] = useState(0);
@@ -191,11 +174,12 @@ export function BoardShell({ boardName, children }: { boardName: string; childre
 
             {lowBattery && (
               <div className="board-battery" role="status">
-                Battery low: please charge the board tonight.
+                Battery nearly empty: please plug the board in.
               </div>
             )}
 
             <div className="board-body">{children}</div>
+            <BoardBattery reading={battery} />
           </div>
         </BoardChromeContext.Provider>
       </BoardTimersProvider>

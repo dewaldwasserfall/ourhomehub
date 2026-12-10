@@ -4714,3 +4714,49 @@ td.week-grid__today {
 .board-weather__credit {
   margin: 10px 0 0;
 }
+
+/* Board battery: tiny and faint in the bottom-right corner; amber when low,
+   red and gently pulsing when nearly empty. Fixed inside .board, so it moves
+   with the burn-in shift. Never hidden (also on the resting clock). */
+.board-batt {
+  position: fixed;
+  right: 10px;
+  bottom: 3px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+  opacity: 0.6;
+  pointer-events: none;
+  z-index: 5;
+}
+.board-batt--charging {
+  color: #34c759;
+  opacity: 0.75;
+}
+.board-batt--low {
+  color: #ff9500;
+  opacity: 1;
+}
+.board-batt--critical {
+  color: #ff3b30;
+  opacity: 1;
+  animation: board-batt-pulse 2.4s ease-in-out infinite;
+}
+@keyframes board-batt-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .board-batt--critical {
+    animation: none;
+  }
+}
+.board--night .board-batt--ok,
+.board--night .board-batt--charging {
+  opacity: 0.3;
+}
