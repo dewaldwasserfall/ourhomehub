@@ -57,3 +57,13 @@ export function canSeeVault(member: Pick<Member, "role" | "can_see_trips">): boo
 export function isParent(member: Pick<Member, "role" | "is_parent">): boolean {
   return member.role === "owner" || (member.role === "adult" && Boolean(member.is_parent));
 }
+
+/**
+ * Uses Finances (a private view of their own main bank account): the owner
+ * only. The database enforces it per member (finance_settings is created by
+ * the server for the owner only, and every finance row is readable only by
+ * the member it belongs to), so this only decides what to show.
+ */
+export function canUseFinances(member: Pick<Member, "role">): boolean {
+  return member.role === "owner";
+}

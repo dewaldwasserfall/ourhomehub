@@ -14,6 +14,15 @@
  * HomeHub only ever READS: the accounts list and the payments of the chosen
  * account. Nothing here can move money.
  *
+ * Why an allowlist: bunq gives every OAuth app the same fixed rights, and
+ * those include moving money between the holder's own accounts, draft
+ * payments, payment requests and card management. The token can't be
+ * narrowed on bunq's side, so this file narrows it: every API request goes
+ * through call(), and call() refuses anything that isn't on
+ * BUNQ_ALLOWED_REQUESTS (three one-off setup calls plus two reads). The
+ * OAuth token exchange is the only other request, to a fixed URL.
+ * tests/unit/bunq-allowlist.test.ts keeps it that way.
+ *
  * Signing: bunq signs request bodies only (RSA PKCS#1 v1.5, SHA-256, base64),
  * on POSTs. GETs have no body to sign.
  */
@@ -93,13 +102,50 @@ export async function exchangeBunqCode(code: string, redirectUri: string): Promi
   });
   const res = await fetch(`${OAUTH_TOKEN}?${params}`, { method: "POST", headers: { "User-Agent": USER_AGENT } });
   const json = (await res.json().catch(() => ({}))) as { access_token?: string; error_description?: string };
-  if (!res.ok || !json.access_token) throw new BunqError(json.error_description ?? "bunq didn't return an access token", res.status);
+  if (!res.ok || !json.access_token)
+    throw new BunqError(json.error_description ?? "bunq didn't return an access token", res.status);
   return json.access_token;
 }
 
 // -----------------------------------------------------------------------------
-// Step 2: low-level requests
+// Step 2: the allowlist, then low-level requests
 // -----------------------------------------------------------------------------
+
+/**
+ * The only bunq API requests HomeHub may make. Paths are matched without the
+ * query string; queries are checked separately (reads may only page).
+ */
+export const BUNQ_ALLOWED_REQUESTS: ReadonlyArray<{ method: "GET" | "POST"; path: RegExp; why: string }> = [
+  { method: "POST", path: /^\/installation$/, why: "setup: register this connection's public key" },
+  { method: "POST", path: /^\/device-server$/, why: "setup: register the access token against that key" },
+  { method: "POST", path: /^\/session-server$/, why: "open a session for a sync" },
+  { method: "GET", path: /^\/user\/\d+\/monetary-account$/, why: "read: list accounts" },
+  { method: "GET", path: /^\/user\/\d+\/monetary-account\/\d+\/payment$/, why: "read: one account's payments" },
+];
+
+/** Query parameters a read may carry: paging only. */
+const ALLOWED_QUERY_PARAMS = new Set(["count", "older_id"]);
+
+/**
+ * Is this request on the allowlist? Pure, so it's unit-tested directly.
+ * POSTs must have no query string; GETs may only page (count, older_id).
+ */
+export function isAllowedBunqRequest(method: string, pathWithQuery: string): boolean {
+  // Step 1: split path and query; refuse anything that tries to leave the API root.
+  if (!pathWithQuery.startsWith("/") || pathWithQuery.includes("..") || pathWithQuery.includes("//")) return false;
+  const [path, query = ""] = pathWithQuery.split("?", 2);
+
+  // Step 2: the method and path must match an entry exactly.
+  if (!BUNQ_ALLOWED_REQUESTS.some((rule) => rule.method === method && rule.path.test(path))) return false;
+
+  // Step 3: queries: none on POSTs, paging-only numbers on GETs.
+  if (!query) return true;
+  if (method !== "GET") return false;
+  for (const [key, value] of new URLSearchParams(query)) {
+    if (!ALLOWED_QUERY_PARAMS.has(key) || !/^\d+$/.test(value)) return false;
+  }
+  return true;
+}
 
 function signBody(body: string, privateKeyPem: string): string {
   return sign("sha256", Buffer.from(body), privateKeyPem).toString("base64");
@@ -116,6 +162,10 @@ async function call(
   path: string,
   opts: { auth?: string; body?: unknown; privateKeyPem?: string } = {},
 ): Promise<BunqResponse> {
+  // Refuse anything off the allowlist before a byte leaves the server.
+  if (!isAllowedBunqRequest(method, path))
+    throw new BunqError(`Blocked: ${method} ${path.split("?")[0]} isn't on HomeHub's bunq allowlist`, 403);
+
   const body = opts.body === undefined ? undefined : JSON.stringify(opts.body);
   const headers: Record<string, string> = {
     "User-Agent": USER_AGENT,

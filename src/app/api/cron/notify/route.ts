@@ -5,12 +5,13 @@
  * the one pg_cron reads from Supabase Vault. The route asks the database to
  * compare it (notify_check_secret), so the secret is never copied to Vercel.
  *
- * Also rides along: grocery budget sync, SmartThings token refresh, pruning
+ * Also rides along: grocery budget sync, the owner's Finances sync, SmartThings token refresh, pruning
  * old device events, checking the dishwasher, moving children's missed
  * chores on to their next day and refreshing the weather (one cron job for
  * all).
  */
 import { NextResponse, type NextRequest } from "next/server";
+import { syncStaleFinances } from "@/lib/bunq/finance-sync";
 import { syncStaleBudgets } from "@/lib/bunq/sync";
 import { runNotifications } from "@/lib/notify/run";
 import { pollDueAppliances } from "@/lib/electrolux/poll";
@@ -36,9 +37,7 @@ export async function POST(request: NextRequest) {
   // Step 1: only the database job may run this.
   const token = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
   const admin = getSupabaseAdminClient();
-  const { data: ok } = token
-    ? await admin.rpc("notify_check_secret", { p_secret: token })
-    : { data: false };
+  const { data: ok } = token ? await admin.rpc("notify_check_secret", { p_secret: token }) : { data: false };
   if (!ok) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   // Step 2: send whatever is due, then refresh grocery budgets not synced
@@ -47,6 +46,11 @@ export async function POST(request: NextRequest) {
     const notifications = await runNotifications();
     const budgets = await syncStaleBudgets(60).catch((err) => {
       console.error("[bunq] stale sync failed", err);
+      return 0;
+    });
+    // Finances (the owner's main account): balance and payments, hourly.
+    const finances = await syncStaleFinances(60).catch((err) => {
+      console.error("[finances] stale sync failed", err);
       return 0;
     });
     // SmartThings tokens last 24 hours: refresh the ones running out soon,
@@ -74,7 +78,7 @@ export async function POST(request: NextRequest) {
       console.error("[weather] refresh failed", err);
       return 0;
     });
-    return NextResponse.json({ ...notifications, budgets, smartthings, appliances, rolled, weather });
+    return NextResponse.json({ ...notifications, budgets, finances, smartthings, appliances, rolled, weather });
   } catch (err) {
     console.error("[notify] run failed", err);
     return NextResponse.json({ error: "notify_failed" }, { status: 500 });

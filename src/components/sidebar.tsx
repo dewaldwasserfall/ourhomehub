@@ -32,7 +32,7 @@ import {
   WalletIcon,
   ZoneIcon,
 } from "./icons";
-import { canSeeFinances, canSeeTrips, canSeeVault, roleLabel } from "@/lib/roles";
+import { canSeeFinances, canSeeTrips, canSeeVault, canUseFinances, roleLabel } from "@/lib/roles";
 
 const STARS = { href: "/stars", label: "Stars" };
 
@@ -97,10 +97,12 @@ export function Sidebar() {
         <div className="sidebar__group">{link(STARS.href, STARS.label, StarIcon, pathname.startsWith("/stars"))}</div>
       )}
 
-      {/* Step 3c: money (only for those the owner gave access) */}
-      {canSeeFinances(me) && (
+      {/* Step 3c: money: the groceries budget (those the owner gave access),
+                   and Finances (the owner's own account, owner only) */}
+      {(canSeeFinances(me) || canUseFinances(me)) && (
         <div className="sidebar__group">
-          {link("/budget", "Groceries budget", WalletIcon, pathname.startsWith("/budget"))}
+          {canUseFinances(me) && link("/finances", "Finances", WalletIcon, pathname.startsWith("/finances"))}
+          {canSeeFinances(me) && link("/budget", "Groceries budget", WalletIcon, pathname.startsWith("/budget"))}
         </div>
       )}
 

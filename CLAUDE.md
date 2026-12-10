@@ -125,6 +125,19 @@ tests/unit/*.test.ts      One file per lib module
   are plain text and don't feed the prediction engine.
 - Weather: Open-Meteo forecast + Buienradar rain, saved per household in
   `weather_snapshots`; location set in Household > Weather.
+- bunq: every API request goes through `call()` in `src/lib/bunq/api.ts`,
+  which refuses anything not on `BUNQ_ALLOWED_REQUESTS` (setup, sessions,
+  read accounts, read payments). bunq's OAuth token itself can move money
+  between own accounts, so never widen the allowlist without Dewald's say.
+  `tests/unit/bunq-allowlist.test.ts` guards it.
+- Finances (`/finances`): the owner's own main bunq account, owner only.
+  `finance_settings` / `finance_payments` / `recurring_payments` are
+  readable only by `member_id = current_member_id()`; the server creates the
+  settings row and writes payments and balances (browser may change payday
+  and its own fixed payments). Only used when the bunq connection was made
+  by that same member. Keeps ~100 days of payments (date, amount, merchant;
+  no descriptions or IBANs); a 13-month scan suggests fixed payments.
+  "Left until payday" = balance minus confirmed fixed payments still due.
 
 ## Commands
 

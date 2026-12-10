@@ -174,6 +174,7 @@ beforeAll(async () => {
     "20261122000200_secret_trips.sql",
     "20261201000100_private_lists.sql",
     "20261206000100_weather.sql",
+    "20261210000100_finances.sql",
   ];
   await db.exec(SUPABASE_GRANTS);
   for (const file of files) {
@@ -1999,6 +2000,110 @@ describe("weather", () => {
     await db.query(`update public.households set weather_lat = 52.37, weather_lon = 4.9 where id = $1`, [householdId]);
     await actAsAdmin();
     expect(await all(`select household_id from public.weather_snapshots`)).toHaveLength(0);
+  });
+});
+
+describe("finances", () => {
+  it("shows the owner's own account to the owner only, and only the server writes payments and balances", async () => {
+    await actAs("dewald");
+    const me = (await one<{ id: string }>(`select id from public.members where user_id = $1`, [USERS.dewald.id])).id;
+
+    // Step 1: the browser can't set Finances up; the server does (for the owner).
+    await expect(
+      db.query(`insert into public.finance_settings (member_id, household_id, account_id) values ($1, $2, 1)`, [me, householdId]),
+    ).rejects.toThrow(/permission denied/);
+    await actAsAdmin();
+    await db.query(
+      `insert into public.finance_settings (member_id, household_id, account_id, account_label, balance_cents) values ($1, $2, 42, 'Main', 250000)`,
+      [me, householdId],
+    );
+    await db.query(
+      `insert into public.finance_payments (id, member_id, created_at, amount_cents, merchant, merchant_key) values
+         (1, $1, now() - interval '3 days', -145000, 'Woonstichting', 'woonstichting'),
+         (2, $1, now() - interval '1 day', -1799, 'NETFLIX.COM', 'netflix')`,
+      [me],
+    );
+    await db.query(
+      `insert into public.recurring_payments (member_id, match_key, merchant_key, name, amount_cents, rhythm, expected_day, status)
+       values ($1, 'netflix:18', 'netflix', 'Netflix', 1799, 'monthly', 18, 'suggested')`,
+      [me],
+    );
+
+    // Step 2: the owner sees all of it.
+    await actAs("dewald");
+    expect(await all(`select member_id from public.finance_settings`)).toHaveLength(1);
+    expect(await all(`select id from public.finance_payments`)).toHaveLength(2);
+    expect(await all(`select id from public.recurring_payments`)).toHaveLength(1);
+
+    // Step 3: nobody else does: not Anél (who sees the groceries budget), not Jana, the kids or the board.
+    for (const u of ["partner", "aupair", "kid", "board", "outsider"] as const) {
+      await actAs(u);
+      expect(await all(`select member_id from public.finance_settings`)).toHaveLength(0);
+      expect(await all(`select id from public.finance_payments`)).toHaveLength(0);
+      expect(await all(`select id from public.recurring_payments`)).toHaveLength(0);
+      await expect(db.query(`update public.recurring_payments set status = 'dismissed'`)).resolves.toMatchObject({
+        affectedRows: 0,
+      });
+    }
+
+    // Step 4: and nobody else can add to it, or start their own without the server.
+    await actAs("partner");
+    await expect(
+      db.query(
+        `insert into public.recurring_payments (member_id, match_key, merchant_key, name, amount_cents, rhythm, expected_day) values ($1, 'x:1', 'x', 'X', 100, 'monthly', 1)`,
+        [me],
+      ),
+    ).rejects.toThrow(/row-level security/);
+    const partner = (await one<{ id: string }>(`select id from public.members where user_id = $1`, [USERS.partner.id])).id;
+    await expect(
+      db.query(
+        `insert into public.recurring_payments (member_id, match_key, merchant_key, name, amount_cents, rhythm, expected_day) values ($1, 'x:1', 'x', 'X', 100, 'monthly', 1)`,
+        [partner],
+      ),
+    ).rejects.toThrow(/foreign key/);
+
+    // Step 5: the owner may change payday and their fixed payments, but never
+    //         the balance, the account or the payments themselves.
+    await actAs("dewald");
+    await db.query(`update public.finance_settings set payday = 25 where member_id = $1`, [me]);
+    await expect(
+      db.query(`update public.finance_settings set balance_cents = 999999999 where member_id = $1`, [me]),
+    ).rejects.toThrow(/permission denied/);
+    await expect(db.query(`update public.finance_settings set account_id = 7 where member_id = $1`, [me])).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(db.query(`update public.finance_payments set amount_cents = 0`)).rejects.toThrow(/permission denied/);
+    await expect(db.query(`delete from public.finance_payments`)).rejects.toThrow(/permission denied/);
+    await db.query(`update public.recurring_payments set status = 'confirmed' where match_key = 'netflix:18'`);
+    await db.query(
+      `insert into public.recurring_payments (member_id, match_key, merchant_key, name, amount_cents, rhythm, expected_day, status, source)
+       values ($1, 'gym:30', 'gym', 'Gym', 3000, 'monthly', 1, 'confirmed', 'manual')`,
+      [me],
+    );
+    expect(await one(`select payday from public.finance_settings`)).toEqual({ payday: 25 });
+    expect(await all(`select id from public.recurring_payments where status = 'confirmed'`)).toHaveLength(2);
+
+    // Step 6: disconnecting bunq forgets the copied payments and balance, keeps the list.
+    await actAsAdmin();
+    await db.query(
+      `insert into public.bunq_connections (household_id, connected_by) values ($1, $2) on conflict (household_id) do nothing`,
+      [householdId, me],
+    );
+    await db.query(`select public.bunq_remove_connection($1)`, [householdId]);
+    expect(await all(`select id from public.finance_payments`)).toHaveLength(0);
+    expect(await one(`select account_id, balance_cents from public.finance_settings`)).toEqual({
+      account_id: null,
+      balance_cents: null,
+    });
+    expect(await all(`select id from public.recurring_payments`)).toHaveLength(2);
+
+    // Step 7: the browser can't run the disconnect itself.
+    await actAs("dewald");
+    await expect(db.query(`select public.bunq_remove_connection($1)`, [householdId])).rejects.toThrow(/permission denied/);
+
+    // Tidy up.
+    await actAsAdmin();
+    await db.query(`delete from public.finance_settings`);
   });
 });
 

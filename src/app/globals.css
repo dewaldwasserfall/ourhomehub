@@ -697,7 +697,7 @@ img {
   margin: 0 auto;
   height: var(--tabbar-h);
   display: grid;
-  /* Four tabs, or five with Trips: equal columns either way. */
+  /* Four to seven tabs (Trips, Vault and Finances depend on access): equal columns. */
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
 }
